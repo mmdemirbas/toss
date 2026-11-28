@@ -186,7 +186,7 @@ func (node *Node) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, clipboardMaxFileSize)
-	if err := r.ParseMultipartForm(clipboardMaxFileSize); err != nil {
+	if err := r.ParseMultipartForm(clipboardMaxFileSize); err != nil { //nolint:gosec // G120: capped by MaxBytesReader above; the rule recognises no sanitizer
 		log.Printf("[files] parse multipart: %v", err)
 	}
 	file, header, err := r.FormFile("file")

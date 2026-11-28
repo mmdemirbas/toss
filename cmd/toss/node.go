@@ -663,14 +663,7 @@ func (n *Node) hasHubConn() bool {
 func (n *Node) runSpokeConn(conn *websocket.Conn, sendAuth bool) error {
 	// Send auth BEFORE exposing conn to other goroutines to prevent concurrent writes
 	if sendAuth {
-		auth := WSMessage{Type: "auth", Payload: AuthPayload{DeviceID: n.store.config.DeviceID, DeviceName: n.store.config.DeviceName, Port: n.port}}
-		data, err := json.Marshal(auth)
-		if err != nil {
-			_ = conn.Close()
-			return fmt.Errorf("marshal auth: %w", err)
-		}
-		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
+		if err := n.sendSpokeAuth(conn); err != nil {
 			_ = conn.Close()
 			return err
 		}
@@ -718,6 +711,16 @@ func (n *Node) runSpokeConn(conn *websocket.Conn, sendAuth bool) error {
 		}
 		n.handleSpokeMessage(msg)
 	}
+}
+
+func (n *Node) sendSpokeAuth(conn *websocket.Conn) error {
+	auth := WSMessage{Type: "auth", Payload: AuthPayload{DeviceID: n.store.config.DeviceID, DeviceName: n.store.config.DeviceName, Port: n.port}}
+	data, err := json.Marshal(auth)
+	if err != nil {
+		return fmt.Errorf("marshal auth: %w", err)
+	}
+	_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	return conn.WriteMessage(websocket.TextMessage, data)
 }
 
 func (n *Node) spokePinger(conn *websocket.Conn) {

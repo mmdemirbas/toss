@@ -299,7 +299,7 @@ func TestAcceptSpokeConnBadJSONAuthMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	if err := conn.WriteMessage(websocket.TextMessage, []byte("not json")); err != nil {
 		t.Fatalf("write: %v", err)
@@ -326,7 +326,7 @@ func TestAcceptSpokeConnEmptyDeviceID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	authMsg := WSMessage{Type: "auth", Payload: AuthPayload{DeviceID: "", DeviceName: "test-device"}}
 	authData, _ := json.Marshal(authMsg)

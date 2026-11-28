@@ -1348,7 +1348,8 @@ func TestForwardFile(t *testing.T) {
 	var receivedContent []byte
 
 	hub := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseMultipartForm(10 << 20); err != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
+		if err := r.ParseMultipartForm(10 << 20); err != nil { //nolint:gosec // G120: capped by MaxBytesReader above
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}

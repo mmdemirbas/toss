@@ -11,6 +11,14 @@ import (
 
 // ---- UpsertPane version conflict ----
 
+// setTestHome points os.UserHomeDir at dir. Windows reads USERPROFILE, the
+// other platforms HOME.
+func setTestHome(t *testing.T, dir string) {
+	t.Helper()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+}
+
 func TestUpsertPaneNewPane(t *testing.T) {
 	store := testStore(t)
 
@@ -110,7 +118,7 @@ func TestDeletePaneRemovesEntry(t *testing.T) {
 
 func TestNewStoreCreatesDirectoryAndGeneratesConfig(t *testing.T) {
 	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	setTestHome(t, tmpHome)
 
 	store, err := NewStore()
 	if err != nil {
@@ -130,7 +138,7 @@ func TestNewStoreCreatesDirectoryAndGeneratesConfig(t *testing.T) {
 
 func TestNewStoreLoadsExistingConfig(t *testing.T) {
 	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	setTestHome(t, tmpHome)
 
 	// Bootstrap a config.json before the store is opened.
 	tossDir := filepath.Join(tmpHome, ".toss")

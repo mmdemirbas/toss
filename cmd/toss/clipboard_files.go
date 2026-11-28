@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
@@ -207,6 +206,8 @@ func parsePathList(s string) []string {
 }
 
 // parseURIList parses text/uri-list format (file:// URIs separated by \r\n).
+// Only the Linux clipboard tools produce it, so a URI path is used as the file
+// path as it stands.
 func parseURIList(s string) []string {
 	var paths []string
 	for _, line := range strings.Split(s, "\n") {
@@ -220,7 +221,7 @@ func parseURIList(s string) []string {
 				continue
 			}
 			if u.Path != "" {
-				paths = append(paths, filepath.FromSlash(u.Path))
+				paths = append(paths, u.Path)
 			}
 		}
 	}

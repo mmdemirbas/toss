@@ -19,10 +19,36 @@ const (
 	clipboardMaxImageSize = 10 << 20 // 10 MB
 )
 
+// clipboardIO is the system clipboard as the monitor sees it. Production uses
+// systemClipboard; tests replace newClipboardIO so that running them never
+// reads or overwrites the clipboard of the machine they run on.
+type clipboardIO interface {
+	ReadText() (string, error)
+	WriteText(content string) error
+	ReadImage() (hash string, data []byte, ext string, err error)
+	WriteImage(filePath string) error
+	ReadFiles() ([]string, error)
+	WriteFiles(paths []string) error
+}
+
+// systemClipboard talks to the OS clipboard (pbcopy/osascript, xclip, wl-copy).
+type systemClipboard struct{}
+
+func (systemClipboard) ReadText() (string, error)                  { return clipboard.ReadAll() }
+func (systemClipboard) WriteText(content string) error             { return clipboard.WriteAll(content) }
+func (systemClipboard) ReadImage() (string, []byte, string, error) { return readClipboardImage() }
+func (systemClipboard) WriteImage(filePath string) error           { return writeClipboardImage(filePath) }
+func (systemClipboard) ReadFiles() ([]string, error)               { return readClipboardFiles() }
+func (systemClipboard) WriteFiles(paths []string) error            { return writeClipboardFiles(paths) }
+
+// newClipboardIO gives each new monitor its clipboard. Tests swap it in TestMain.
+var newClipboardIO = func() clipboardIO { return systemClipboard{} }
+
 // ClipboardMonitor polls the system clipboard for changes and
 // optionally creates panes and/or broadcasts updates to peers.
 type ClipboardMonitor struct {
 	node *Node
+	sys  clipboardIO
 
 	mu                   sync.Mutex
 	lastText             string
@@ -37,7 +63,7 @@ type ClipboardMonitor struct {
 }
 
 func NewClipboardMonitor(node *Node) *ClipboardMonitor {
-	return &ClipboardMonitor{node: node}
+	return &ClipboardMonitor{node: node, sys: newClipboardIO()}
 }
 
 // Start begins polling the clipboard. Safe to call multiple times.
@@ -51,15 +77,15 @@ func (cm *ClipboardMonitor) Start() {
 	cm.stopCh = make(chan struct{})
 
 	// Seed with current clipboard content so we don't fire immediately.
-	if content, err := clipboard.ReadAll(); err == nil {
+	if content, err := cm.sys.ReadText(); err == nil {
 		cm.lastText = content
 	}
 	// Seed image hash (may be slow, but runs once).
-	if hash, _, _, err := readClipboardImage(); err == nil && hash != "" {
+	if hash, _, _, err := cm.sys.ReadImage(); err == nil && hash != "" {
 		cm.lastImageHash = hash
 	}
 	// Seed file hash.
-	if paths, err := readClipboardFiles(); err == nil && len(paths) > 0 {
+	if paths, err := cm.sys.ReadFiles(); err == nil && len(paths) > 0 {
 		cm.lastFileHash = hashFilePaths(paths)
 	}
 	cm.mu.Unlock()
@@ -105,7 +131,7 @@ func (cm *ClipboardMonitor) pollLoop() {
 
 // check is called on every tick and handles both text and image clipboard.
 func (cm *ClipboardMonitor) check() {
-	text, _ := clipboard.ReadAll()
+	text, _ := cm.sys.ReadText()
 
 	cm.mu.Lock()
 	textChanged := text != "" && text != cm.lastText && text != cm.lastWrittenText
@@ -150,7 +176,7 @@ func (cm *ClipboardMonitor) check() {
 }
 
 func (cm *ClipboardMonitor) handleImageCheck(currentText string) {
-	imgHash, imgData, ext, err := readClipboardImage()
+	imgHash, imgData, ext, err := cm.sys.ReadImage()
 	if err != nil || imgHash == "" || len(imgData) == 0 {
 		// No image – just track the text value.
 		if currentText == "" {
@@ -204,7 +230,7 @@ func (cm *ClipboardMonitor) WriteClipboard(content string) {
 	cm.lastImageHash = "" // clipboard is now text from peer
 	cm.mu.Unlock()
 
-	if err := clipboard.WriteAll(content); err != nil {
+	if err := cm.sys.WriteText(content); err != nil {
 		log.Printf("[clipboard] write error: %v", err)
 	} else {
 		log.Printf("[clipboard] wrote %d bytes from peer", len(content))
@@ -231,7 +257,7 @@ func (cm *ClipboardMonitor) WriteClipboardImageData(imgData []byte, ext string) 
 	}
 	defer func() { _ = os.Remove(tmpFile) }()
 
-	if err := writeClipboardImage(tmpFile); err != nil {
+	if err := cm.sys.WriteImage(tmpFile); err != nil {
 		log.Printf("[clipboard] write image error: %v", err)
 	} else {
 		log.Printf("[clipboard] wrote image to clipboard from peer (%d bytes)", len(imgData))
@@ -241,7 +267,7 @@ func (cm *ClipboardMonitor) WriteClipboardImageData(imgData []byte, ext string) 
 // handleFileCheck detects file copies on the clipboard.
 // Returns true if files are present (even if unchanged), preventing image check.
 func (cm *ClipboardMonitor) handleFileCheck(currentText string) bool {
-	paths, err := readClipboardFiles()
+	paths, err := cm.sys.ReadFiles()
 	if err != nil || len(paths) == 0 {
 		return false
 	}
@@ -321,7 +347,7 @@ func (cm *ClipboardMonitor) WriteClipboardFiles(paths []string) {
 	cm.lastImageHash = "" // clipboard is now files from peer
 	cm.mu.Unlock()
 
-	if err := writeClipboardFiles(paths); err != nil {
+	if err := cm.sys.WriteFiles(paths); err != nil {
 		log.Printf("[clipboard] write files error: %v", err)
 	} else {
 		log.Printf("[clipboard] wrote %d file(s) to clipboard from peer", len(paths))
